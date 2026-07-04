@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Grouped Table Template</title>
+<!-- TABLE_TEMPLATE_VERSION 1 (2026-07-04) -->
+<style>
+  :root {
+    --card-bg: #ffffff;
+    --card-border: #e5e7eb;      /* grey 200 */
+    --title-color: #111827;      /* grey 900 */
+    --value-color: #111827;
+    --label-color: #686c75;      /* Menu/text muted */
+    --row-line: #e5e7eb;
+    --row-hover: #f3f4f6;        /* grey 100 */
+    --group-bg: #f9fafb;
+    --scroll-thumb: #dadada;     /* grey 300 */
+    --font: "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --radius-xl: 12px;
+  }
+
+  body.dark {
+    --card-bg: #111827;
+    --card-border: #374151;
+    --title-color: #f3f4f6;
+    --value-color: #ffffff;
+    --label-color: #9ca3af;
+    --row-line: #374151;
+    --row-hover: #1f2937;
+    --group-bg: #161e2e;
+    --scroll-thumb: #4b5563;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    font-family: var(--font);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  .card {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-xl);
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .card-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: #111827;
+    margin-bottom: 8px;
+    flex: 0 0 auto;
+  }
+  body.dark .card-title { color: var(--title-color); }
+
+  .table-wrap {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    border: 1px solid var(--card-border);
+    border-radius: 6px;
+  }
+  .table-wrap::-webkit-scrollbar { width: 8px; height: 8px; }
+  .table-wrap::-webkit-scrollbar-thumb {
+    background: var(--scroll-thumb); border-radius: 4px;
+  }
+  .table-wrap::-webkit-scrollbar-track { background: transparent; }
+  .table-wrap { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    color: var(--value-color);
+  }
+
+  thead th {
+    position: sticky;
+    top: 0;
+    background: var(--card-bg);
+    z-index: 2;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--title-color);
+    text-align: center;
+    padding: 9px 12px;
+    border-bottom: 2px solid var(--card-border);
+    white-space: normal;
+  }
+
+  tbody td {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--row-line);
+    vertical-align: top;
+    line-height: 1.35;
+  }
+  tbody tr:hover td { background: var(--row-hover); }
+
+  td.align-right { text-align: right; }
+  td.align-center { text-align: center; }
+
+  .group-cell {
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+  }
+  .toggle {
+    display: inline-block;
+    width: 14px;
+    color: var(--label-color);
+    font-weight: 400;
+    margin-right: 4px;
+  }
+  .child-toggle {
+    color: var(--label-color);
+    margin-right: 4px;
+  }
+  tr.group-collapsed td { background: var(--group-bg); }
+  tr.group-collapsed:hover td { background: var(--row-hover); }
+  td.owner-col { color: var(--label-color); }
+
+  .empty-state {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--label-color);
+    font-size: 12.5px;
+  }
+
+  /* ---------- Loading overlay ---------- */
+  .loading {
+    position: absolute;
+    inset: 0;
+    background: var(--card-bg);
+    border-radius: inherit;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    z-index: 5;
+    opacity: 1;
+    transition: opacity .25s ease;
+  }
+  .loading.hide { opacity: 0; pointer-events: none; }
+  .spinner {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 3px solid var(--card-border);
+    border-top-color: #17B751;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-text { font-size: 12.5px; color: var(--label-color); }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="loading" id="loading">
+      <div class="spinner"></div>
+      <div class="loading-text">Loading table…</div>
+    </div>
+    <div class="card-title" id="tableTitle"></div>
+    <div class="table-wrap" id="tableWrap"></div>
+  </div>
+
+<script>
+(function () {
+  "use strict";
+  console.log("DRFA grouped table TABLE_TEMPLATE_VERSION 1");
+
+  var loadingHidden = false;
+  function hideLoading() {
+    if (loadingHidden) return;
+    loadingHidden = true;
+    var l = document.getElementById("loading");
+    if (l) l.classList.add("hide");
+  }
+  setTimeout(hideLoading, 2500);
+
+  /* ============================================================
+     CONFIG — defaults; all overridable per table via the payload.
+     columns: field (row key), label (header), align, format
+       format: "text" | "currency" | "number"
+     groupField groups rows; the group column renders first with
+     an expand/collapse toggle, Power BI matrix style.
+     ============================================================ */
+  var CONFIG = {
+    title: "RA Summary",
+    groupField: "event",
+    groupLabel: "Event",
+    currencySymbol: "$",
+    darkMode: false,
+    startCollapsed: false,
+    columns: [
+      { field: "package", label: "Package (DRFA Project)", align: "left",  format: "text" },
+      { field: "owner",   label: "Owner",                  align: "left",  format: "text" },
+      { field: "cost",    label: "Total Estimated Reconstruction Cost", align: "right", format: "currency" }
+    ],
+    data: [
+      { event: "AGRN 1213", package: "CP03 - Gloucester East", owner: "", cost: 146880 },
+      { event: "AGRN 1212", package: "BP01 - Bight Bridge", owner: "James Naylor", cost: 34806745 },
+      { event: "AGRN 1212", package: "BP02 - Tiri Bridge", owner: "James Naylor", cost: 10000000 },
+      { event: "AGRN 1212", package: "BP03 - Mt Coxcomb #1", owner: "James Naylor", cost: 2015725 }
+    ]
+  };
+  /* ============================================================ */
+
+  var state = {
+    title: CONFIG.title,
+    groupField: CONFIG.groupField,
+    groupLabel: CONFIG.groupLabel,
+    currencySymbol: CONFIG.currencySymbol,
+    darkMode: CONFIG.darkMode,
+    startCollapsed: CONFIG.startCollapsed,
+    columns: CONFIG.columns,
+    data: [],
+    expanded: {}   // groupName -> bool (persists across data refreshes)
+  };
+
+  function fmtCurrency(v) {
+    return state.currencySymbol + Math.round(+v).toLocaleString("en-US");
+  }
+  function fmtNumber(v) {
+    return (+v).toLocaleString("en-US");
+  }
+
+  function getField(row, field) {
+    if (row[field] != null) return row[field];
+    var lower = String(field).toLowerCase();
+    for (var k in row) {
+      if (k.toLowerCase() === lower) return row[k];
+    }
+    return null;
+  }
+
+  function resolveColumns(raw) {
+    if (!Array.isArray(raw)) return null;
+    var cols = raw.map(function (c) {
+      if (!c || typeof c !== "object") return null;
+      var f = getField(c, "field");
+      if (f == null) return null;
+      return {
+        field: String(f),
+        label: getField(c, "label") != null ? String(getField(c, "label")) : String(f),
+        align: getField(c, "align") != null ? String(getField(c, "align")) : "left",
+        format: getField(c, "format") != null ? String(getField(c, "format")) : "text"
+      };
+    }).filter(function (x) { return x; });
+    return cols.length ? cols : null;
+  }
+
+  function formatCell(col, v) {
+    if (v == null || v === "") return "";
+    if (col.format === "currency") {
+      var n = typeof v === "number" ? v : parseFloat(String(v).replace(/[^0-9.\-]/g, ""));
+      return isFinite(n) ? fmtCurrency(n) : escapeHtml(String(v));
+    }
+    if (col.format === "number") {
+      var n2 = typeof v === "number" ? v : parseFloat(String(v).replace(/[^0-9.\-]/g, ""));
+      return isFinite(n2) ? fmtNumber(n2) : escapeHtml(String(v));
+    }
+    return escapeHtml(String(v));
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function render() {
+    document.body.classList.toggle("dark", !!state.darkMode);
+    document.getElementById("tableTitle").textContent = state.title;
+    var wrap = document.getElementById("tableWrap");
+    wrap.innerHTML = "";
+
+    var old = document.querySelector(".empty-state");
+    if (old) old.remove();
+    wrap.style.display = "";
+
+    if (!state.data.length) {
+      wrap.style.display = "none";
+      var e = document.createElement("div");
+      e.className = "empty-state";
+      e.textContent = "Waiting for data from Power Apps…";
+      document.querySelector(".card").appendChild(e);
+      return;
+    }
+
+    hideLoading();
+
+    // Group rows preserving first-seen order
+    var groups = [], byGroup = {};
+    state.data.forEach(function (r) {
+      var g = getField(r, state.groupField);
+      var key = g == null || String(g).trim() === "" ? "(Blank)" : String(g).trim();
+      if (!byGroup[key]) { byGroup[key] = []; groups.push(key); }
+      byGroup[key].push(r);
+    });
+
+    var cols = state.columns;
+    var table = document.createElement("table");
+
+    // Header
+    var thead = document.createElement("thead");
+    var hrow = document.createElement("tr");
+    var thg = document.createElement("th");
+    thg.textContent = state.groupLabel;
+    thg.style.textAlign = "left";
+    hrow.appendChild(thg);
+    cols.forEach(function (c) {
+      var th = document.createElement("th");
+      th.textContent = c.label;
+      hrow.appendChild(th);
+    });
+    thead.appendChild(hrow);
+    table.appendChild(thead);
+
+    var tbody = document.createElement("tbody");
+
+    groups.forEach(function (g) {
+      var rows = byGroup[g];
+      if (!(g in state.expanded)) state.expanded[g] = !state.startCollapsed;
+      var isOpen = state.expanded[g];
+
+      if (!isOpen) {
+        // Collapsed: one summary row — group name + summed numeric columns
+        var tr = document.createElement("tr");
+        tr.className = "group-collapsed";
+        var td = document.createElement("td");
+        td.className = "group-cell";
+        td.innerHTML = '<span class="toggle">⊞</span>' + escapeHtml(g);
+        td.addEventListener("click", function () { state.expanded[g] = true; render(); });
+        tr.appendChild(td);
+        cols.forEach(function (c, ci) {
+          var cell = document.createElement("td");
+          if (c.format === "currency" || c.format === "number") {
+            var sum = rows.reduce(function (a, r) {
+              var v = getField(r, c.field);
+              var n = typeof v === "number" ? v : parseFloat(String(v || "").replace(/[^0-9.\-]/g, ""));
+              return a + (isFinite(n) ? n : 0);
+            }, 0);
+            cell.textContent = c.format === "currency" ? fmtCurrency(sum) : fmtNumber(sum);
+            cell.className = "align-" + c.align;
+          } else if (ci === 0) {
+            cell.textContent = rows.length + " item" + (rows.length === 1 ? "" : "s");
+            cell.style.color = "var(--label-color)";
+          }
+          tr.appendChild(cell);
+        });
+        tbody.appendChild(tr);
+        return;
+      }
+
+      rows.forEach(function (r, i) {
+        var tr = document.createElement("tr");
+        var td = document.createElement("td");
+        if (i === 0) {
+          td.className = "group-cell";
+          td.innerHTML = '<span class="toggle">⊟</span>' + escapeHtml(g);
+          td.addEventListener("click", function () { state.expanded[g] = false; render(); });
+        }
+        tr.appendChild(td);
+        cols.forEach(function (c) {
+          var cell = document.createElement("td");
+          cell.className = "align-" + c.align + (c.field.toLowerCase() === "owner" ? " owner-col" : "");
+          cell.innerHTML = formatCell(c, getField(r, c.field));
+          tr.appendChild(cell);
+        });
+        tbody.appendChild(tr);
+      });
+    });
+
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+  }
+
+  // ---------- Payload ----------
+  function applyPayload(payload) {
+    if (!payload) return;
+    if (typeof payload === "string") {
+      try { payload = JSON.parse(payload); } catch (e) { return; }
+    }
+    if (Array.isArray(payload)) {
+      state.data = payload.filter(function (r) { return r && typeof r === "object"; });
+    } else {
+      if (payload.title)      state.title = String(payload.title);
+      if (payload.groupField) state.groupField = String(payload.groupField);
+      if (payload.groupLabel) state.groupLabel = String(payload.groupLabel);
+      if (payload.currencySymbol !== undefined) state.currencySymbol = String(payload.currencySymbol);
+      if (payload.startCollapsed !== undefined)
+        state.startCollapsed = (payload.startCollapsed === true || payload.startCollapsed === "true");
+      if (payload.columns !== undefined) {
+        var c = resolveColumns(payload.columns);
+        if (c) state.columns = c;
+      }
+      var dm = payload.darkMode != null ? payload.darkMode
+             : payload.darkmode != null ? payload.darkmode : null;
+      if (dm != null) state.darkMode = (dm === true || dm === "true" || dm === 1 || dm === "1");
+      if (payload.data && Array.isArray(payload.data)) {
+        state.data = payload.data.filter(function (r) { return r && typeof r === "object"; });
+      }
+    }
+    render();
+  }
+
+  window.addEventListener("message", function (ev) {
+    var msg = ev.data;
+    if (msg == null) return;
+    if (typeof msg === "string") {
+      try { msg = JSON.parse(msg); } catch (e) { return; }
+    }
+    if (msg.type && msg.type !== "chartData") return;
+    applyPayload(msg);
+  });
+
+  function initFromHash() {
+    try {
+      var h = window.location.hash;
+      if (!h || h.length < 2) return;
+      applyPayload(JSON.parse(decodeURIComponent(h.substring(1))));
+    } catch (e) { /* ignore */ }
+  }
+  window.addEventListener("hashchange", initFromHash);
+
+  window.updateChart = applyPayload;
+
+  state.data = CONFIG.data;
+  initFromHash();
+  render();
+  window.addEventListener("resize", render);
+})();
+</script>
+</body>
+</html>
