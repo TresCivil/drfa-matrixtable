@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Grouped Table Template</title>
-<!-- TABLE_TEMPLATE_VERSION 1 (2026-07-04) -->
+<!-- TABLE_TEMPLATE_VERSION 3 (2026-07-05) -->
 <style>
   :root {
     --card-bg: #ffffff;
@@ -128,6 +128,17 @@
     color: var(--label-color);
     margin-right: 4px;
   }
+  tfoot td {
+    position: sticky;
+    bottom: 0;
+    background: var(--card-bg);
+    border-top: 2px solid var(--card-border);
+    border-bottom: none;
+    font-weight: 700;
+    padding: 9px 12px;
+    z-index: 2;
+  }
+
   tr.group-collapsed td { background: var(--group-bg); }
   tr.group-collapsed:hover td { background: var(--row-hover); }
   td.owner-col { color: var(--label-color); }
@@ -182,7 +193,7 @@
 <script>
 (function () {
   "use strict";
-  console.log("DRFA grouped table TABLE_TEMPLATE_VERSION 1");
+  console.log("DRFA grouped table TABLE_TEMPLATE_VERSION 3");
 
   var loadingHidden = false;
   function hideLoading() {
@@ -207,6 +218,8 @@
     currencySymbol: "$",
     darkMode: false,
     startCollapsed: false,
+    showTotals: false,      // true = pinned Total row at the bottom (sums currency/number columns)
+    totalsLabel: "Total",
     columns: [
       { field: "package", label: "Package (DRFA Project)", align: "left",  format: "text" },
       { field: "owner",   label: "Owner",                  align: "left",  format: "text" },
@@ -228,6 +241,8 @@
     currencySymbol: CONFIG.currencySymbol,
     darkMode: CONFIG.darkMode,
     startCollapsed: CONFIG.startCollapsed,
+    showTotals: CONFIG.showTotals,
+    totalsLabel: CONFIG.totalsLabel,
     columns: CONFIG.columns,
     data: [],
     expanded: {}   // groupName -> bool (persists across data refreshes)
@@ -388,6 +403,31 @@
     });
 
     table.appendChild(tbody);
+
+    // Pinned grand-total row (sums all data rows, independent of expand state)
+    if (state.showTotals) {
+      var tfoot = document.createElement("tfoot");
+      var trT = document.createElement("tr");
+      var tdG = document.createElement("td");
+      tdG.textContent = state.totalsLabel;
+      trT.appendChild(tdG);
+      cols.forEach(function (c) {
+        var cell = document.createElement("td");
+        if (c.format === "currency" || c.format === "number") {
+          var sum = state.data.reduce(function (a, r) {
+            var v = getField(r, c.field);
+            var n = typeof v === "number" ? v : parseFloat(String(v || "").replace(/[^0-9.\-]/g, ""));
+            return a + (isFinite(n) ? n : 0);
+          }, 0);
+          cell.textContent = c.format === "currency" ? fmtCurrency(sum) : fmtNumber(sum);
+          cell.className = "align-" + c.align;
+        }
+        trT.appendChild(cell);
+      });
+      tfoot.appendChild(trT);
+      table.appendChild(tfoot);
+    }
+
     wrap.appendChild(table);
   }
 
@@ -406,6 +446,9 @@
       if (payload.currencySymbol !== undefined) state.currencySymbol = String(payload.currencySymbol);
       if (payload.startCollapsed !== undefined)
         state.startCollapsed = (payload.startCollapsed === true || payload.startCollapsed === "true");
+      if (payload.showTotals !== undefined)
+        state.showTotals = (payload.showTotals === true || payload.showTotals === "true");
+      if (payload.totalsLabel) state.totalsLabel = String(payload.totalsLabel);
       if (payload.columns !== undefined) {
         var c = resolveColumns(payload.columns);
         if (c) state.columns = c;
