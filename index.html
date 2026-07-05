@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Grouped Table Template</title>
-<!-- TABLE_TEMPLATE_VERSION 3 (2026-07-05) -->
+<!-- TABLE_TEMPLATE_VERSION 4 (2026-07-05) -->
 <style>
   :root {
     --card-bg: #ffffff;
@@ -56,14 +56,34 @@
     overflow: hidden;
   }
 
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+    flex: 0 0 auto;
+  }
   .card-title {
     font-size: 16px;
     font-weight: 600;
     color: #111827;
-    margin-bottom: 8px;
-    flex: 0 0 auto;
   }
   body.dark .card-title { color: var(--title-color); }
+
+  .expand-toggle {
+    font-size: 12px;
+    font-weight: 600;
+    color: #17B751;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+    background: none;
+    border: none;
+    font-family: var(--font);
+    padding: 2px 4px;
+  }
+  .expand-toggle:hover { text-decoration: underline; }
 
   .table-wrap {
     flex: 1 1 auto;
@@ -186,14 +206,17 @@
       <div class="spinner"></div>
       <div class="loading-text">Loading table…</div>
     </div>
-    <div class="card-title" id="tableTitle"></div>
+    <div class="card-header">
+      <div class="card-title" id="tableTitle"></div>
+      <button class="expand-toggle" id="expandToggle" style="display:none"></button>
+    </div>
     <div class="table-wrap" id="tableWrap"></div>
   </div>
 
 <script>
 (function () {
   "use strict";
-  console.log("DRFA grouped table TABLE_TEMPLATE_VERSION 3");
+  console.log("DRFA grouped table TABLE_TEMPLATE_VERSION 4");
 
   var loadingHidden = false;
   function hideLoading() {
@@ -403,6 +426,21 @@
     });
 
     table.appendChild(tbody);
+
+    // Expand all / Collapse all control (shown when there is something to toggle)
+    var toggleBtn = document.getElementById("expandToggle");
+    if (groups.length >= 1) {
+      var anyCollapsed = groups.some(function (g2) { return !state.expanded[g2]; });
+      toggleBtn.style.display = "";
+      toggleBtn.textContent = anyCollapsed ? "Expand all" : "Collapse all";
+      toggleBtn.onclick = function () {
+        var open = anyCollapsed;   // if anything is collapsed, expand everything; else collapse all
+        groups.forEach(function (g2) { state.expanded[g2] = open; });
+        render();
+      };
+    } else {
+      toggleBtn.style.display = "none";
+    }
 
     // Pinned grand-total row (sums all data rows, independent of expand state)
     if (state.showTotals) {
