@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Grouped Table Template</title>
-<!-- TABLE_TEMPLATE_VERSION 4 (2026-07-05) -->
+<!-- TABLE_TEMPLATE_VERSION 6 (2026-07-05) -->
 <style>
   :root {
     --card-bg: #ffffff;
@@ -101,10 +101,34 @@
 
   table {
     width: 100%;
-    border-collapse: collapse;
+    border-collapse: separate;   /* required for sticky cells to keep borders */
+    border-spacing: 0;
     font-size: 12.5px;
     color: var(--value-color);
   }
+
+  /* freeze-first: first column pinned, value columns scroll horizontally */
+  table.freeze-first {
+    width: max-content;
+    min-width: 100%;
+  }
+  table.freeze-first tbody td,
+  table.freeze-first tfoot td { white-space: nowrap; }
+  table.freeze-first thead th { min-width: 110px; max-width: 190px; }
+
+  table.freeze-first thead th:first-child,
+  table.freeze-first tbody td:first-child,
+  table.freeze-first tfoot td:first-child {
+    position: sticky;
+    left: 0;
+    background: var(--card-bg);
+    z-index: 3;
+    border-right: 1px solid var(--card-border);
+  }
+  table.freeze-first thead th:first-child { z-index: 4; }   /* corner: above both axes */
+  table.freeze-first tbody tr:hover td:first-child { background: var(--row-hover); }
+  table.freeze-first tr.group-collapsed td:first-child { background: var(--group-bg); }
+  table.freeze-first tr.group-collapsed:hover td:first-child { background: var(--row-hover); }
 
   thead th {
     position: sticky;
@@ -216,7 +240,7 @@
 <script>
 (function () {
   "use strict";
-  console.log("DRFA grouped table TABLE_TEMPLATE_VERSION 4");
+  console.log("DRFA grouped table TABLE_TEMPLATE_VERSION 6");
 
   var loadingHidden = false;
   function hideLoading() {
@@ -242,6 +266,7 @@
     darkMode: false,
     startCollapsed: false,
     showTotals: false,      // true = pinned Total row at the bottom (sums currency/number columns)
+    freezeFirstCol: true,   // PBI matrix style: first column pinned, values scroll horizontally
     totalsLabel: "Total",
     columns: [
       { field: "package", label: "Package (DRFA Project)", align: "left",  format: "text" },
@@ -265,6 +290,7 @@
     darkMode: CONFIG.darkMode,
     startCollapsed: CONFIG.startCollapsed,
     showTotals: CONFIG.showTotals,
+    freezeFirstCol: CONFIG.freezeFirstCol,
     totalsLabel: CONFIG.totalsLabel,
     columns: CONFIG.columns,
     data: [],
@@ -343,6 +369,8 @@
 
     hideLoading();
 
+    var flat = !state.groupField || String(state.groupField).trim() === "";
+
     // Group rows preserving first-seen order
     var groups = [], byGroup = {};
     state.data.forEach(function (r) {
@@ -354,14 +382,17 @@
 
     var cols = state.columns;
     var table = document.createElement("table");
+    if (state.freezeFirstCol) table.className = "freeze-first";
 
     // Header
     var thead = document.createElement("thead");
     var hrow = document.createElement("tr");
-    var thg = document.createElement("th");
-    thg.textContent = state.groupLabel;
-    thg.style.textAlign = "left";
-    hrow.appendChild(thg);
+    if (!flat) {
+      var thg = document.createElement("th");
+      thg.textContent = state.groupLabel;
+      thg.style.textAlign = "left";
+      hrow.appendChild(thg);
+    }
     cols.forEach(function (c) {
       var th = document.createElement("th");
       th.textContent = c.label;
@@ -372,7 +403,20 @@
 
     var tbody = document.createElement("tbody");
 
-    groups.forEach(function (g) {
+    if (flat) {
+      state.data.forEach(function (r) {
+        var tr = document.createElement("tr");
+        cols.forEach(function (c) {
+          var cell = document.createElement("td");
+          cell.className = "align-" + c.align + (c.field.toLowerCase() === "owner" ? " owner-col" : "");
+          cell.innerHTML = formatCell(c, getField(r, c.field));
+          tr.appendChild(cell);
+        });
+        tbody.appendChild(tr);
+      });
+    }
+
+    if (!flat) groups.forEach(function (g) {
       var rows = byGroup[g];
       if (!(g in state.expanded)) state.expanded[g] = !state.startCollapsed;
       var isOpen = state.expanded[g];
@@ -429,7 +473,9 @@
 
     // Expand all / Collapse all control (shown when there is something to toggle)
     var toggleBtn = document.getElementById("expandToggle");
-    if (groups.length >= 1) {
+    if (flat) {
+      toggleBtn.style.display = "none";
+    } else if (groups.length >= 1) {
       var anyCollapsed = groups.some(function (g2) { return !state.expanded[g2]; });
       toggleBtn.style.display = "";
       toggleBtn.textContent = anyCollapsed ? "Expand all" : "Collapse all";
@@ -446,11 +492,18 @@
     if (state.showTotals) {
       var tfoot = document.createElement("tfoot");
       var trT = document.createElement("tr");
-      var tdG = document.createElement("td");
-      tdG.textContent = state.totalsLabel;
-      trT.appendChild(tdG);
-      cols.forEach(function (c) {
+      if (!flat) {
+        var tdG = document.createElement("td");
+        tdG.textContent = state.totalsLabel;
+        trT.appendChild(tdG);
+      }
+      cols.forEach(function (c, ci) {
         var cell = document.createElement("td");
+        if (flat && ci === 0 && c.format !== "currency" && c.format !== "number") {
+          cell.textContent = state.totalsLabel;
+          trT.appendChild(cell);
+          return;
+        }
         if (c.format === "currency" || c.format === "number") {
           var sum = state.data.reduce(function (a, r) {
             var v = getField(r, c.field);
@@ -479,13 +532,15 @@
       state.data = payload.filter(function (r) { return r && typeof r === "object"; });
     } else {
       if (payload.title)      state.title = String(payload.title);
-      if (payload.groupField) state.groupField = String(payload.groupField);
+      if (payload.groupField !== undefined) state.groupField = String(payload.groupField);
       if (payload.groupLabel) state.groupLabel = String(payload.groupLabel);
       if (payload.currencySymbol !== undefined) state.currencySymbol = String(payload.currencySymbol);
       if (payload.startCollapsed !== undefined)
         state.startCollapsed = (payload.startCollapsed === true || payload.startCollapsed === "true");
       if (payload.showTotals !== undefined)
         state.showTotals = (payload.showTotals === true || payload.showTotals === "true");
+      if (payload.freezeFirstCol !== undefined)
+        state.freezeFirstCol = !(payload.freezeFirstCol === false || payload.freezeFirstCol === "false");
       if (payload.totalsLabel) state.totalsLabel = String(payload.totalsLabel);
       if (payload.columns !== undefined) {
         var c = resolveColumns(payload.columns);
