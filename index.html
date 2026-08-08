@@ -89,8 +89,6 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
-    border: 1px solid var(--card-border);
-    border-radius: 6px;
   }
   .table-wrap::-webkit-scrollbar { width: 8px; height: 8px; }
   .table-wrap::-webkit-scrollbar-thumb {
@@ -116,33 +114,43 @@
   table.freeze-first tfoot td { white-space: nowrap; }
   table.freeze-first thead th { min-width: 110px; max-width: 190px; }
 
-  table.freeze-first thead th:first-child,
-  table.freeze-first tbody td:first-child,
-  table.freeze-first tfoot td:first-child {
+  .pinned {
     position: sticky;
-    left: 0;
     background: var(--card-bg);
     z-index: 3;
-    border-right: 1px solid var(--card-border);
   }
-  table.freeze-first thead th:first-child { z-index: 4; }   /* corner: above both axes */
-  table.freeze-first tbody tr:hover td:first-child { background: var(--row-hover); }
-  table.freeze-first tr.group-collapsed td:first-child { background: var(--group-bg); }
-  table.freeze-first tr.group-collapsed:hover td:first-child { background: var(--row-hover); }
+  .pinned-last { border-right: 1px solid var(--card-border); }
+  thead th.pinned { z-index: 4; }   /* corner: above both axes */
+  tbody tr:hover td.pinned { background: var(--row-hover); }
+  tr.group-collapsed td.pinned { background: var(--group-bg); }
+  tr.group-collapsed:hover td.pinned { background: var(--row-hover); }
 
   thead th {
     position: sticky;
     top: 0;
-    background: var(--card-bg);
+    background: var(--group-bg);
     z-index: 2;
     font-size: 12.5px;
     font-weight: 600;
     color: var(--title-color);
-    text-align: center;
+    text-align: left;
     padding: 9px 12px;
-    border-bottom: 2px solid var(--card-border);
+    border-bottom: 1px solid var(--card-border);
     white-space: normal;
   }
+  thead th.pinned { background: var(--group-bg); }
+  th.sortable {
+    cursor: pointer;
+    user-select: none;
+  }
+  th.sortable .sort-icon {
+    display: inline-flex;
+    vertical-align: -2px;
+    margin-left: 4px;
+    opacity: .55;
+  }
+  th.sortable.sorted .sort-icon { opacity: 1; }
+  th.sortable:hover .sort-icon { opacity: .85; }
 
   tbody td {
     padding: 8px 12px;
@@ -163,10 +171,10 @@
   }
   .toggle {
     display: inline-block;
-    width: 14px;
+    margin-left: 6px;
     color: var(--label-color);
     font-weight: 400;
-    margin-right: 4px;
+    font-size: 10px;
   }
   .child-toggle {
     color: var(--label-color);
@@ -267,6 +275,8 @@
     startCollapsed: false,
     showTotals: false,      // true = pinned Total row at the bottom (sums currency/number columns)
     freezeFirstCol: true,   // PBI matrix style: first column pinned, values scroll horizontally
+    frozenColumnCount: 1,   // how many leading columns to pin (counting the group column as 1)
+    showExpandAllToggle: false, // true = show the "Expand all"/"Collapse all" link in the header
     totalsLabel: "Total",
     columns: [
       { field: "package", label: "Package (DRFA Project)", align: "left",  format: "text" },
@@ -291,11 +301,47 @@
     startCollapsed: CONFIG.startCollapsed,
     showTotals: CONFIG.showTotals,
     freezeFirstCol: CONFIG.freezeFirstCol,
+    frozenColumnCount: CONFIG.frozenColumnCount,
+    showExpandAllToggle: CONFIG.showExpandAllToggle,
     totalsLabel: CONFIG.totalsLabel,
     columns: CONFIG.columns,
     data: [],
-    expanded: {}   // groupName -> bool (persists across data refreshes)
+    expanded: {},   // groupName -> bool (persists across data refreshes)
+    sortField: null,
+    sortDir: "asc"
   };
+
+  var SORT_ICON_NEUTRAL =
+    '<svg width="10" height="10" viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg">' +
+    '<path d="M5 1.5L7.2 4.3H2.8L5 1.5Z" fill="currentColor"/>' +
+    '<path d="M5 8.5L2.8 5.7H7.2L5 8.5Z" fill="currentColor"/></svg>';
+  var SORT_ICON_ASC =
+    '<svg width="10" height="10" viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg">' +
+    '<path d="M5 1.5L8 6.5H2L5 1.5Z" fill="currentColor"/></svg>';
+  var SORT_ICON_DESC =
+    '<svg width="10" height="10" viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg">' +
+    '<path d="M5 8.5L2 3.5H8L5 8.5Z" fill="currentColor"/></svg>';
+  var CHEVRON_DOWN =
+    '<svg width="11" height="11" viewBox="0 0 12 12" xmlns="http://www.w3.org/2000/svg">' +
+    '<path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.4" ' +
+    'stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>';
+  var CHEVRON_UP =
+    '<svg width="11" height="11" viewBox="0 0 12 12" xmlns="http://www.w3.org/2000/svg">' +
+    '<path d="M3 7.5L6 4.5L9 7.5" stroke="currentColor" stroke-width="1.4" ' +
+    'stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>';
+
+  function cmpValues(a, b, format) {
+    if (format === "currency" || format === "number") {
+      var na = typeof a === "number" ? a : parseFloat(String(a == null ? "" : a).replace(/[^0-9.\-]/g, ""));
+      var nb = typeof b === "number" ? b : parseFloat(String(b == null ? "" : b).replace(/[^0-9.\-]/g, ""));
+      na = isFinite(na) ? na : -Infinity;
+      nb = isFinite(nb) ? nb : -Infinity;
+      return na - nb;
+    }
+    var sa = a == null ? "" : String(a).toLowerCase();
+    var sb = b == null ? "" : String(b).toLowerCase();
+    return sa < sb ? -1 : sa > sb ? 1 : 0;
+  }
 
   function fmtCurrency(v) {
     return state.currencySymbol + Math.round(+v).toLocaleString("en-US");
@@ -371,9 +417,20 @@
 
     var flat = !state.groupField || String(state.groupField).trim() === "";
 
+    // Apply active sort (group field sorts as text; column fields use their format)
+    var sourceData = state.data.slice();
+    if (state.sortField) {
+      var sortCol = state.columns.filter(function (c) { return c.field === state.sortField; })[0];
+      var sortFmt = state.sortField === state.groupField ? "text" : (sortCol ? sortCol.format : "text");
+      sourceData.sort(function (a, b) {
+        var res = cmpValues(getField(a, state.sortField), getField(b, state.sortField), sortFmt);
+        return state.sortDir === "desc" ? -res : res;
+      });
+    }
+
     // Group rows preserving first-seen order
     var groups = [], byGroup = {};
-    state.data.forEach(function (r) {
+    sourceData.forEach(function (r) {
       var g = getField(r, state.groupField);
       var key = g == null || String(g).trim() === "" ? "(Blank)" : String(g).trim();
       if (!byGroup[key]) { byGroup[key] = []; groups.push(key); }
@@ -387,15 +444,37 @@
     // Header
     var thead = document.createElement("thead");
     var hrow = document.createElement("tr");
+
+    function makeSortableHeader(th, field) {
+      th.classList.add("sortable");
+      var icon = document.createElement("span");
+      icon.className = "sort-icon";
+      var active = state.sortField === field;
+      icon.innerHTML = active ? (state.sortDir === "asc" ? SORT_ICON_ASC : SORT_ICON_DESC) : SORT_ICON_NEUTRAL;
+      if (active) th.classList.add("sorted");
+      th.appendChild(icon);
+      th.addEventListener("click", function () {
+        if (state.sortField === field) {
+          state.sortDir = state.sortDir === "asc" ? "desc" : "asc";
+        } else {
+          state.sortField = field;
+          state.sortDir = "asc";
+        }
+        render();
+      });
+    }
+
     if (!flat) {
       var thg = document.createElement("th");
-      thg.textContent = state.groupLabel;
       thg.style.textAlign = "left";
+      thg.appendChild(document.createTextNode(state.groupLabel));
+      makeSortableHeader(thg, state.groupField);
       hrow.appendChild(thg);
     }
     cols.forEach(function (c) {
       var th = document.createElement("th");
-      th.textContent = c.label;
+      th.appendChild(document.createTextNode(c.label));
+      makeSortableHeader(th, c.field);
       hrow.appendChild(th);
     });
     thead.appendChild(hrow);
@@ -404,7 +483,7 @@
     var tbody = document.createElement("tbody");
 
     if (flat) {
-      state.data.forEach(function (r) {
+      sourceData.forEach(function (r) {
         var tr = document.createElement("tr");
         cols.forEach(function (c) {
           var cell = document.createElement("td");
@@ -422,15 +501,16 @@
       var isOpen = state.expanded[g];
 
       if (!isOpen) {
-        // Collapsed: one summary row — group name + summed numeric columns
+        // Collapsed: one summary row — group name + first child row's text
+        // columns (a preview, not a count) + summed numeric columns
         var tr = document.createElement("tr");
         tr.className = "group-collapsed";
         var td = document.createElement("td");
         td.className = "group-cell";
-        td.innerHTML = '<span class="toggle">⊞</span>' + escapeHtml(g);
+        td.innerHTML = escapeHtml(g) + '<span class="toggle">' + CHEVRON_DOWN + '</span>';
         td.addEventListener("click", function () { state.expanded[g] = true; render(); });
         tr.appendChild(td);
-        cols.forEach(function (c, ci) {
+        cols.forEach(function (c) {
           var cell = document.createElement("td");
           if (c.format === "currency" || c.format === "number") {
             var sum = rows.reduce(function (a, r) {
@@ -440,9 +520,9 @@
             }, 0);
             cell.textContent = c.format === "currency" ? fmtCurrency(sum) : fmtNumber(sum);
             cell.className = "align-" + c.align;
-          } else if (ci === 0) {
-            cell.textContent = rows.length + " item" + (rows.length === 1 ? "" : "s");
-            cell.style.color = "var(--label-color)";
+          } else {
+            cell.innerHTML = formatCell(c, getField(rows[0], c.field));
+            cell.className = "align-" + c.align + (c.field.toLowerCase() === "owner" ? " owner-col" : "");
           }
           tr.appendChild(cell);
         });
@@ -455,7 +535,7 @@
         var td = document.createElement("td");
         if (i === 0) {
           td.className = "group-cell";
-          td.innerHTML = '<span class="toggle">⊟</span>' + escapeHtml(g);
+          td.innerHTML = escapeHtml(g) + '<span class="toggle">' + CHEVRON_UP + '</span>';
           td.addEventListener("click", function () { state.expanded[g] = false; render(); });
         }
         tr.appendChild(td);
@@ -473,7 +553,7 @@
 
     // Expand all / Collapse all control (shown when there is something to toggle)
     var toggleBtn = document.getElementById("expandToggle");
-    if (flat) {
+    if (flat || !state.showExpandAllToggle) {
       toggleBtn.style.display = "none";
     } else if (groups.length >= 1) {
       var anyCollapsed = groups.some(function (g2) { return !state.expanded[g2]; });
@@ -520,6 +600,37 @@
     }
 
     wrap.appendChild(table);
+
+    if (state.freezeFirstCol) applyFrozenColumns(table, state.frozenColumnCount);
+  }
+
+  // Pins the first N columns (sticky-left), measuring each column's actual
+  // rendered width so later columns offset correctly regardless of content.
+  // Runs after the table is in the DOM so getBoundingClientRect() is real.
+  function applyFrozenColumns(table, count) {
+    var n = Math.max(1, +count || 1);
+    var headRow = table.querySelector("thead tr");
+    if (!headRow) return;
+    n = Math.min(n, headRow.children.length);
+
+    var offsets = [0];
+    for (var i = 0; i < n; i++) {
+      offsets.push(offsets[i] + headRow.children[i].getBoundingClientRect().width);
+    }
+
+    function pinRow(row) {
+      if (!row) return;
+      for (var i = 0; i < n && i < row.children.length; i++) {
+        var cell = row.children[i];
+        cell.classList.add("pinned");
+        cell.style.left = offsets[i] + "px";
+        cell.classList.toggle("pinned-last", i === n - 1);
+      }
+    }
+    pinRow(headRow);
+    table.querySelectorAll("tbody tr").forEach(pinRow);
+    var footRow = table.querySelector("tfoot tr");
+    if (footRow) pinRow(footRow);
   }
 
   // ---------- Payload ----------
@@ -541,6 +652,9 @@
         state.showTotals = (payload.showTotals === true || payload.showTotals === "true");
       if (payload.freezeFirstCol !== undefined)
         state.freezeFirstCol = !(payload.freezeFirstCol === false || payload.freezeFirstCol === "false");
+      if (payload.frozenColumnCount !== undefined) state.frozenColumnCount = +payload.frozenColumnCount;
+      if (payload.showExpandAllToggle !== undefined)
+        state.showExpandAllToggle = (payload.showExpandAllToggle === true || payload.showExpandAllToggle === "true");
       if (payload.totalsLabel) state.totalsLabel = String(payload.totalsLabel);
       if (payload.columns !== undefined) {
         var c = resolveColumns(payload.columns);
